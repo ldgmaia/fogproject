@@ -1026,131 +1026,215 @@ class BootMenu extends FOGBase
      * @return void
      */
     public function printImageList()
-    {
-        $Send['ImageListing'] = array(
-            'goto MENU',
-            ':MENU',
-            'menu',
-        );
-        $defItem = 'choose target && goto ${target}';
+{
+    $Send['ImageListing'] = array(
+        'goto MENU',
+        ':MENU',
+        'menu',
+    );
+    $defItem = 'choose target && goto ${target}';
         /**
          * Sort a list.
          */
-        $imgFind = array('isEnabled' => 1);
-        if (!self::getSetting('FOG_IMAGE_LIST_MENU')) {
-            if (!self::$Host->isValid()
-                || !self::$Host->getImage()->isValid()
-            ) {
-                $imgFind = false;
-            } else {
-                $imgFind['id'] = self::$Host->getImage()->get('id');
-            }
-        }
-        if ($imgFind === false) {
-            $Images = false;
+    $imgFind = array('isEnabled' => 1);
+    if (!self::getSetting('FOG_IMAGE_LIST_MENU')) {
+        if (!self::$Host->isValid()
+            || !self::$Host->getImage()->isValid()
+        ) {
+            $imgFind = false;
         } else {
-            $Images = self::getClass('ImageManager')->find($imgFind);
-        }
-        if (!$Images) {
-            $Send['NoImages'] = array(
-                'echo Host is not valid, host has no image assigned, or'
-                . ' there are no images defined on the server.',
-                'sleep 3',
-            );
-            $this->_parseMe($Send);
-            $this->_chainBoot();
-        } else {
-            array_map(
-                function ($Image) use (&$Send, &$defItem) {
-                    if (!$Image->isValid()) {
-                        return;
-                    }
-                    array_push(
-                        $Send['ImageListing'],
-                        sprintf(
-                            'item %s %s (%s)',
-                            $Image->get('path'),
-                            $Image->get('name'),
-                            $Image->get('id')
-                        )
-                    );
-                    if (!self::$Host->isValid()) {
-                        return;
-                    }
-                    if (!self::$Host->getImage()->isValid()) {
-                        return;
-                    }
-                    if (self::$Host->getImage()->get('id') === $Image->get('id')) {
-                        $defItem = sprintf(
-                            'choose --default %s --timeout %d target && '
-                            . 'goto ${target}',
-                            $Image->get('path'),
-                            $this->_timeout
-                        );
-                    }
-                    unset($Image);
-                },
-                (array)$Images
-            );
-            array_push(
-                $Send['ImageListing'],
-                'item return Return to menu'
-            );
-            array_push(
-                $Send['ImageListing'],
-                $defItem
-            );
-            array_map(
-                function ($Image) use (&$Send) {
-                    if (!$Image->isValid()) {
-                        return;
-                    }
-                    $Send[sprintf(
-                        'pathofimage%s',
-                        $Image->get('name')
-                    )] = array(
-                        sprintf(
-                            ':%s',
-                            $Image->get('path')
-                        ),
-                        sprintf(
-                            'set imageID %d',
-                            $Image->get('id')
-                        ),
-                        'params',
-                        'param mac0 ${net0/mac}',
-                        'param arch ${arch}',
-                        'param imageID ${imageID}',
-                        'param qihost 1',
-                        'param username ${username}',
-                        'param password ${password}',
-                        'param sysuuid ${uuid}',
-                        'isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme',
-                        'isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme',
-                        'goto bootme',
-                    );
-                    unset($Image);
-                },
-                (array)$Images
-            );
-            $Send['returnmenu'] = array(
-                ':return',
-                'params',
-                'param mac0 ${net0/mac}',
-                'param arch ${arch}',
-                'param sysuuid ${uuid}',
-                'isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme',
-                'isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme',
-                'goto bootme',
-            );
-            $Send['bootmefunc'] = array(
-                ':bootme',
-                "chain -ar $this->_booturl/ipxe/boot.php##params",
-                'goto MENU',
-            );
-            $this->_parseMe($Send);
+            $imgFind['id'] = self::$Host->getImage()->get('id');
         }
     }
+    if ($imgFind === false) {
+        $Images = false;
+    } else {
+        $Images = self::getClass('ImageManager')->find($imgFind);
+    }
+    if (!$Images) {
+        $Send['NoImages'] = array(
+            'echo Host is not valid, host has no image assigned, or'
+            . ' there are no images defined on the server.',
+            'sleep 3',
+        );
+        $this->_parseMe($Send);
+        $this->_chainBoot();
+    } else {
+        
+        // NEW: Show brand selection menu
+        $Send['show_brands'] = array(
+            ':MENU',
+            'menu Select Brand',
+        );
+        
+        // Collect unique brands
+        $brands = array();
+        foreach ((array)$Images as $Image) {
+            if (!$Image->isValid()) {
+                continue;
+            }
+            $groupLabel = 'N/A';
+            try {
+                if (method_exists($Image, 'getStorageGroup')) {
+                    $StorageGroup = $Image->getStorageGroup();
+                    if ($StorageGroup && $StorageGroup->isValid()) {
+                        $groupLabel = $StorageGroup->get('name');
+                    } elseif ($Image->get('storagegroupID')) {
+                        $groupLabel = 'ID:' . $Image->get('storagegroupID');
+                    }
+                } else {
+                    $raw = $Image->get('storagegroupID');
+                    $groupLabel = $raw ? 'ID:' . $raw : 'N/A';
+                }
+            } catch (Exception $e) {
+                $groupLabel = 'err';
+            }
+            
+            if (!in_array($groupLabel, $brands)) {
+                $brands[] = $groupLabel;
+            }
+        }
+        
+        // Add brand items to menu
+        foreach ($brands as $brand) {
+            $brandKey = 'brand_' . preg_replace('/[^A-Za-z0-9_]/', '_', $brand);
+            $Send['show_brands'][] = sprintf('item %s %s', $brandKey, $brand);
+        }
+        
+        $Send['show_brands'][] = 'choose target && goto ${target}';
+        
+        // Create separate image menus for each brand
+        foreach ($brands as $brand) {
+            $brandKey = 'brand_' . preg_replace('/[^A-Za-z0-9_]/', '_', $brand);
+            $menuKey = 'images_for_' . $brandKey;
+            
+            $Send[$menuKey] = array(
+                sprintf(':show_images_%s', $brandKey),
+                sprintf('menu Select Image from %s', $brand),
+                'item change_brand Select a different brand',
+            );
+        }
+        
+        // Add images to their respective brand menus
+        foreach ((array)$Images as $Image) {
+            if (!$Image->isValid()) {
+                continue;
+            }
+            
+            $groupLabel = 'N/A';
+            try {
+                if (method_exists($Image, 'getStorageGroup')) {
+                    $StorageGroup = $Image->getStorageGroup();
+                    if ($StorageGroup && $StorageGroup->isValid()) {
+                        $groupLabel = $StorageGroup->get('name');
+                    } elseif ($Image->get('storagegroupID')) {
+                        $groupLabel = 'ID:' . $Image->get('storagegroupID');
+                    }
+                } else {
+                    $raw = $Image->get('storagegroupID');
+                    $groupLabel = $raw ? 'ID:' . $raw : 'N/A';
+                }
+            } catch (Exception $e) {
+                $groupLabel = 'err';
+            }
+
+            // Add image to the correct brand menu
+            $brandKey = 'brand_' . preg_replace('/[^A-Za-z0-9_]/', '_', $groupLabel);
+            $menuKey = 'images_for_' . $brandKey;
+            
+            if (isset($Send[$menuKey])) {
+                $Send[$menuKey][] = sprintf(
+                    'item %s %s [%s] (%s)',
+                    $Image->get('path'),
+                    $Image->get('name'),
+                    $groupLabel,
+                    $Image->get('id')
+                );
+            }
+            
+            // Handle default item selection
+            if (self::$Host->isValid() && self::$Host->getImage()->isValid()) {
+                if (self::$Host->getImage()->get('id') === $Image->get('id')) {
+                    $defItem = sprintf(
+                        'choose --default %s --timeout %d target && goto ${target}',
+                        $Image->get('path'),
+                        $this->_timeout
+                    );
+                }
+            }
+        }
+        
+        // Add choose statement and return option to each brand menu
+        foreach ($brands as $brand) {
+            $brandKey = 'brand_' . preg_replace('/[^A-Za-z0-9_]/', '_', $brand);
+            $menuKey = 'images_for_' . $brandKey;
+            
+            if (isset($Send[$menuKey])) {
+                $Send[$menuKey][] = 'item return Return to menu';
+                $Send[$menuKey][] = $defItem;
+            }
+        }
+        
+        // Define brand selection actions - go to specific brand image menu
+        foreach ($brands as $brand) {
+            $brandKey = 'brand_' . preg_replace('/[^A-Za-z0-9_]/', '_', $brand);
+            $Send[$brandKey] = array(
+                sprintf(':%s', $brandKey),
+                sprintf('goto show_images_%s', $brandKey),
+            );
+        }
+        
+        // Change brand action - go back to brand selection
+        $Send['change_brand'] = array(
+            ':change_brand',
+            'goto MENU',
+        );
+        
+        // YOUR ORIGINAL PATH DEFINITIONS
+        array_map(
+            function ($Image) use (&$Send) {
+                if (!$Image->isValid()) {
+                    return;
+                }
+                $Send[sprintf('pathofimage%s', $Image->get('name'))] = array(
+                    sprintf(':%s', $Image->get('path')),
+                    sprintf('set imageID %d', $Image->get('id')),
+                    'params',
+                    'param mac0 ${net0/mac}',
+                    'param arch ${arch}',
+                    'param imageID ${imageID}',
+                    'param qihost 1',
+                    'param username ${username}',
+                    'param password ${password}',
+                    'param sysuuid ${uuid}',
+                    'isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme',
+                    'isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme',
+                    'goto bootme',
+                );
+                unset($Image);
+            },
+            (array)$Images
+        );
+        
+        // YOUR ORIGINAL RETURN AND BOOT FUNCTIONS
+        $Send['returnmenu'] = array(
+            ':return',
+            'params',
+            'param mac0 ${net0/mac}',
+            'param arch ${arch}',
+            'param sysuuid ${uuid}',
+            'isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme',
+            'isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme',
+            'goto bootme',
+        );
+        $Send['bootmefunc'] = array(
+            ':bootme',
+            "chain -ar $this->_booturl/ipxe/boot.php##params",
+            'goto MENU',
+        );
+        $this->_parseMe($Send);
+    }
+}
     /**
      * Joins the host with a session
      *
