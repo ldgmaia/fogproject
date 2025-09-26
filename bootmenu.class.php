@@ -1033,9 +1033,8 @@ class BootMenu extends FOGBase
         'menu',
     );
     $defItem = 'choose target && goto ${target}';
-        /**
-         * Sort a list.
-         */
+    
+    // Sort a list - UNCHANGED from your original
     $imgFind = array('isEnabled' => 1);
     if (!self::getSetting('FOG_IMAGE_LIST_MENU')) {
         if (!self::$Host->isValid()
@@ -1095,10 +1094,23 @@ class BootMenu extends FOGBase
             }
         }
         
-        // Add brand items to menu
+        // Add brand items to menu with keyboard shortcuts
+        $brandIndex = 1;
         foreach ($brands as $brand) {
             $brandKey = 'brand_' . preg_replace('/[^A-Za-z0-9_]/', '_', $brand);
-            $Send['show_brands'][] = sprintf('item %s %s', $brandKey, $brand);
+            
+            // For single digits (1-9), use the number directly
+            // For double digits (10+), use letters a-z
+            if ($brandIndex <= 9) {
+                $keyShortcut = $brandIndex;
+            } else {
+                // Convert to letters: 10=a, 11=b, etc.
+                $letterIndex = $brandIndex - 10;
+                $keyShortcut = chr(97 + $letterIndex); // 97 = 'a' in ASCII
+            }
+            
+            $Send['show_brands'][] = sprintf('item --key %s %s %s. %s', $keyShortcut, $brandKey, $keyShortcut, $brand);
+            $brandIndex++;
         }
         
         $Send['show_brands'][] = 'choose target && goto ${target}';
@@ -1111,11 +1123,13 @@ class BootMenu extends FOGBase
             $Send[$menuKey] = array(
                 sprintf(':show_images_%s', $brandKey),
                 sprintf('menu Select Image from %s', $brand),
-                'item change_brand Select a different brand',
+                // 'item change_brand Select a different brand',
             );
         }
         
-        // Add images to their respective brand menus
+        // Add images to their respective brand menus with keyboard shortcuts
+        $brandImageCounts = array(); // Track image count per brand for numbering
+        
         foreach ((array)$Images as $Image) {
             if (!$Image->isValid()) {
                 continue;
@@ -1138,18 +1152,39 @@ class BootMenu extends FOGBase
                 $groupLabel = 'err';
             }
 
-            // Add image to the correct brand menu
+            // Add image to the correct brand menu with keyboard shortcut
             $brandKey = 'brand_' . preg_replace('/[^A-Za-z0-9_]/', '_', $groupLabel);
             $menuKey = 'images_for_' . $brandKey;
             
             if (isset($Send[$menuKey])) {
+                // Initialize counter for this brand if not exists
+                if (!isset($brandImageCounts[$brandKey])) {
+                    $brandImageCounts[$brandKey] = 1; // Start at 1 (0 will be "Select different brand")
+                }
+                
+                $imageNumber = $brandImageCounts[$brandKey];
+                
+                // For single digits (1-9), use the number directly
+                // For double digits (10+), use letters a-z
+                if ($imageNumber <= 9) {
+                    $keyShortcut = $imageNumber;
+                } else {
+                    // Convert to letters: 10=a, 11=b, etc.
+                    $letterIndex = $imageNumber - 10;
+                    $keyShortcut = chr(97 + $letterIndex); // 97 = 'a' in ASCII
+                }
+                
                 $Send[$menuKey][] = sprintf(
-                    'item %s %s [%s] (%s)',
+                    'item --key %s %s %s. %s [%s] (%s)',
+                    $keyShortcut,
                     $Image->get('path'),
+                    $keyShortcut,
                     $Image->get('name'),
                     $groupLabel,
                     $Image->get('id')
                 );
+                
+                $brandImageCounts[$brandKey]++;
             }
             
             // Handle default item selection
@@ -1164,12 +1199,14 @@ class BootMenu extends FOGBase
             }
         }
         
-        // Add choose statement and return option to each brand menu
+        // Add choose statement and return option to each brand menu with keyboard shortcut
         foreach ($brands as $brand) {
             $brandKey = 'brand_' . preg_replace('/[^A-Za-z0-9_]/', '_', $brand);
             $menuKey = 'images_for_' . $brandKey;
             
             if (isset($Send[$menuKey])) {
+                // Add "Select different brand" as option 0
+                array_splice($Send[$menuKey], 2, 0, array('item --key 0 change_brand 0. Select a different brand'));
                 $Send[$menuKey][] = 'item return Return to menu';
                 $Send[$menuKey][] = $defItem;
             }
